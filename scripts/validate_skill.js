@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+
+const SKILL_SPEC = {
+  "id": "462",
+  "slug": "aia-structured-json-extraction-eval",
+  "title": "Trích xuất dữ liệu JSON có cấu trúc từ văn bản tự do và kiểm định độ chính xác",
+  "description": "Thiết kế hệ thống trích xuất dữ liệu có cấu trúc (Structured JSON) từ email, tin nhắn, hợp đồng hoặc ghi chú tự do bằng Structured Outputs / Pydantic Schema, kèm bộ kiểm thử đánh giá độ chính xác (Precision/Recall/F1) theo từng trường dữ liệu.",
+  "category": "AI Agent, Tự động hóa & BI Dữ liệu",
+  "language": "vi",
+  "nd30Compliant": false,
+  "inputsRequired": [
+    {
+      "field": "Tập mẫu văn bản thô đa dạng",
+      "detail": "30-100 mẫu thực tế bao gồm cả mẫu chuẩn, mẫu viết tắt, sai chính tả và mẫu thiếu thông tin."
+    },
+    {
+      "field": "Lược đồ JSON mục tiêu (Target Schema)",
+      "detail": "Tên từng trường, kiểu dữ liệu, mô tả ý nghĩa, giá trị enum hợp lệ và trường nào bắt buộc / cho phép null."
+    },
+    {
+      "field": "Nhãn chuẩn (Ground Truth Dataset)",
+      "detail": "Kết quả JSON đúng do con người gán nhãn cho tập mẫu dùng để chấm điểm tự động."
+    },
+    {
+      "field": "Ngưỡng chấp nhận sản xuất",
+      "detail": "Độ chính xác tối thiểu yêu cầu cho từng trường quan trọng (ví dụ: Số tiền >= 99%, Ghi chú >= 90%)."
+    }
+  ],
+  "workflowSteps": [
+    {
+      "stepTitle": "Định nghĩa Schema chặt chẽ bằng Pydantic / JSON Schema",
+      "actions": [
+        "Thiết kế schema với kiểu dữ liệu tường minh, sử dụng Enum cho các trường phân loại cố định và Optional/Nullable cho thông tin có thể vắng mặt.",
+        "Viết mô tả (description) súc tích kèm 1 ví dụ định dạng ngay trong từng thuộc tính của schema (ví dụ ngày chuẩn YYYY-MM-DD)."
+      ]
+    },
+    {
+      "stepTitle": "Thiết kế Prompt trích xuất có quy tắc chống bịa và chuỗi dẫn chứng",
+      "actions": [
+        "Hướng dẫn mô hình: 'Nếu văn bản không đề cập rõ ràng một trường, bắt buộc trả về null; tuyệt đối không suy đoán'.",
+        "Với các trường nhạy cảm (số tiền, điều khoản), cân nhắc thêm trường phụ `evidence_quote` trích nguyên văn đoạn chứa thông tin để dễ kiểm tra chéo."
+      ]
+    },
+    {
+      "stepTitle": "Xây dựng tầng hậu kiểm (Post-validation) bằng code thuần",
+      "actions": [
+        "Chạy validator kiểm tra logic chéo mà JSON Schema không bắt được (ví dụ: ngay_ket_thuc >= ngay_bat_dau, tong_tien = sum(chi_tiet)).",
+        "Cấu hình cơ chế tự sửa lỗi (Auto-retry with validation error feedback) tối đa 1-2 lần nếu validator báo sai logic."
+      ]
+    },
+    {
+      "stepTitle": "Xây dựng bộ kiểm thử tự động (Eval Harness) theo từng trường",
+      "actions": [
+        "Chạy trích xuất hàng loạt trên tập 30-100 mẫu Ground Truth và so sánh từng trường với kết quả chuẩn (chuẩn hóa chữ hoa/thường và khoảng trắng trước khi so).",
+        "Tính Accuracy / F1-score riêng cho từng trường dữ liệu để phát hiện chính xác trường nào đang yếu nhất."
+      ]
+    },
+    {
+      "stepTitle": "Phân tích lỗi (Error Analysis) và khóa phiên bản",
+      "actions": [
+        "Phân nhóm các ca sai: do văn bản quá mơ hồ, do thiếu ví dụ few-shot trong prompt hay do định nghĩa schema còn nhập nhằng.",
+        "Bổ sung 2-3 ví dụ biên (edge-case few-shot) vào prompt, chạy lại Eval xác nhận điểm tăng lên trước khi đưa lên production."
+      ]
+    }
+  ],
+  "rules": [
+    "Tỷ lệ tuân thủ Schema (Schema Compliance Rate) phải đạt 100% khi dùng Structured Outputs / Strict JSON mode.",
+    "Quy tắc phân biệt Missing vs Zero: Không có thông tin số lượng trong văn bản -> `null`, tuyệt đối không điền `0` để tránh làm sai lệch phép tính trung bình.",
+    "F1-Score từng trường = 2 * (Precision * Recall) / (Precision + Recall), đo riêng cho cả trường hợp có giá trị và trường hợp phải trả về `null`."
+  ],
+  "pitfalls": [
+    "Chỉ đánh giá bằng mắt 2-3 ví dụ đẹp rồi đưa vào chạy thật, đến khi gặp tin nhắn viết tắt hoặc thiếu dấu tiếng Việt thì sai hàng loạt.",
+    "Không tách phần suy luận/trích dẫn khỏi giá trị cuối cùng khiến mô hình vừa bịa vừa ép vào kiểu dữ liệu.",
+    "Thay đổi phiên bản mô hình hoặc sửa prompt nhưng không chạy lại tập Eval để kiểm tra hồi quy (Regression)."
+  ],
+  "checklist": [
+    "Định nghĩa Pydantic / JSON Schema chuẩn strict mode kèm mô tả chi tiết từng trường.",
+    "Prompt trích xuất có bộ ví dụ Few-shot cho các tình huống biên và quy tắc trả `null`.",
+    "Bộ kiểm thử tự động (Eval Script) xuất báo cáo Accuracy/F1 theo từng trường trên tập Ground Truth.",
+    "Lớp Post-validation kiểm tra logic nghiệp vụ trước khi ghi vào database."
+  ]
+};
+
+function buildTemplate() {
+  const tpl = {};
+  for (const item of SKILL_SPEC.inputsRequired) {
+    tpl[item.field] = "";
+  }
+  return tpl;
+}
+
+function validateInput(payload) {
+  const present = [];
+  const missing = [];
+  for (const item of SKILL_SPEC.inputsRequired) {
+    const val = payload[item.field];
+    if (val === undefined || val === null || String(val).trim() === "") missing.push(item.field);
+    else present.push(item.field);
+  }
+  const total = SKILL_SPEC.inputsRequired.length;
+  const score = total > 0 ? Math.round((present.length / total) * 1000) / 10 : 100;
+  return { slug: SKILL_SPEC.slug, ready: missing.length === 0, readinessPercent: score, presentFields: present, missingFields: missing };
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const tplIdx = args.indexOf("--template");
+  if (tplIdx !== -1 && args[tplIdx + 1]) {
+    const target = path.resolve(args[tplIdx + 1]);
+    fs.writeFileSync(target, JSON.stringify(buildTemplate(), null, 2) + "\n", "utf8");
+    console.log("Created template:", target);
+    return;
+  }
+  const valIdx = args.indexOf("--validate");
+  if (valIdx !== -1 && args[valIdx + 1]) {
+    const result = validateInput(JSON.parse(fs.readFileSync(path.resolve(args[valIdx + 1]), "utf8")));
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ready) process.exitCode = 2;
+    return;
+  }
+  if (args.includes("--checklist")) {
+    SKILL_SPEC.checklist.forEach((item, i) => console.log(`${i + 1}. [ ] ${item}`));
+    return;
+  }
+  console.log(JSON.stringify({
+    id: SKILL_SPEC.id,
+    slug: SKILL_SPEC.slug,
+    title: SKILL_SPEC.title,
+    category: SKILL_SPEC.category,
+    requiredFields: SKILL_SPEC.inputsRequired.map((x) => x.field),
+  }, null, 2));
+}
+
+if (require.main === module) {
+  main();
+}
+
+module.exports = { SKILL_SPEC, buildTemplate, validateInput };

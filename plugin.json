@@ -1,0 +1,17 @@
+{
+  "name": "aia-structured-json-extraction-eval",
+  "displayName": "Trích xuất dữ liệu JSON có cấu trúc từ văn bản tự do và kiểm định độ chính xác",
+  "version": "1.0.0",
+  "author": {
+    "name": "Vietnam Enterprise Community Development Co., Ltd. (VBC)",
+    "url": "https://github.com/vbc-official"
+  },
+  "repository": "https://github.com/vbc-official/aia-structured-json-extraction-eval",
+  "homepage": "https://github.com/vbc-official",
+  "description": "Trích xuất dữ liệu JSON có cấu trúc từ văn bản tự do và kiểm định độ chính xác - Thiết kế hệ thống trích xuất dữ liệu có cấu trúc (Structured JSON) từ email | AI Skill AI Agent & BI",
+  "logo": "assets/icon.svg",
+  "suggestedPrompts": [
+    "Áp dụng skill aia-structured-json-extraction-eval cho nghiệp vụ hiện tại",
+    "Kiểm tra dữ liệu đầu vào và checklist nghiệm thu cho aia-structured-json-extraction-eval"
+  ]
+}
